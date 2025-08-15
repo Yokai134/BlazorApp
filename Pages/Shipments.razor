@@ -1,0 +1,252 @@
+﻿@page "/shipments"
+@using System.Net.Http
+@using System.Net.Http.Json
+@using BlazorApp.Model
+@inject IHttpClientFactory HttpClientFactory
+@inject NavigationManager Navigation
+
+<h3>Отгрузки</h3>
+@if (shippingDocuments == null)
+{
+    <div class="text-center py-4">
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Загрузка...</span>
+        </div>
+    </div>
+}
+else
+{
+    <div class="card shadow-sm">
+        <div class="card-header bg-primary text-white">
+            <h5 class="mb-0">Документы поступления</h5>
+        </div>
+        <!-- Заголовки -->
+        <div class="row fw-bold">
+            <div class="col ms-3">Период</div>
+            <div class="col ms-3">Номер документа</div>
+         @*    <div class="col ms-3">Ресурс</div>
+            <div class="col me-3">Единица измерения</div> *@
+            <div class="col me-3"></div>
+        </div>
+
+        <!-- Поля ввода -->
+        <div class="row align-items-center">
+            <!-- Период -->
+            <div class="col ms-3">
+                <div class="input-group">
+                    <input type="date" class="form-control" @bind="startDate" />
+                    <span class="input-group-text">-</span>
+                    <input type="date" class="form-control" @bind="endDate" />
+                </div>
+            </div>
+            <div class="col ms-3">
+                <input type="text" class="form-control" @bind="numberDocument" />
+            </div>
+           @*  <!-- Ресурс (выпадающий список) -->
+            <div class="col ms-3">
+                <SfMultiSelect TValue="string[]" TItem="Resource" Placeholder="Выберите ресурс"
+                DataSource="@resources" class="custom-multiselect">
+                    <MultiSelectFieldSettings Text="Productname" Value="Id" />
+                </SfMultiSelect>
+            </div>
+
+            <!-- Единица измерения (выпадающий список) -->
+            <div class="col me-3">
+                <SfMultiSelect TValue="string[]" TItem="Measure" Placeholder="Выберите единицу измерения"
+                DataSource="@measures" class="custom-multiselect">
+                    <MultiSelectFieldSettings Text="Measurename" Value="Id" />
+                </SfMultiSelect>
+            </div> *@
+
+            <div class="col me-3">
+                <button @onclick="ToggleFilter" class="btn @(isFilterActive ? "btn-danger" : "btn-primary")">
+                    @(isFilterActive ? "Сбросить фильтр" : "Применить фильтр")
+                </button>
+            </div>
+        </div>
+
+        <div class="text-start">
+            <button @onclick="CreateForm" class="btn btn-primary ms-3 mt-1">Добавить</button>
+        </div>
+
+        <div class="card-body">
+            <div class="table-responsive">
+                <table class="table table-hover">
+                    <thead>
+                        <tr>
+                            <th style="width: 30%">Номер документа</th>
+                            <th style="width: 30%">Дата</th>
+                            <th style="width: 20%">Клиент</th>
+                            <th style="width: 20%">Статус</th>
+                            <th style="width: 20%"></th>
+                            <th style="width: 20%"></th>
+                            <th style="width: 20%"></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var shippingList in isFilterActive ? filteredDocuments : shippingDocuments)
+                        {
+                            <tr>
+                                <td>@shippingList.DocumentNumber</td>
+                                <td>@shippingList.Date</td>
+                                <td>@shippingList.Client.ClientName</td>
+                                <td>@shippingList.Status.Statusname</td>
+                                <td>
+                                    <button @onclick="() => OpenShipping(shippingList)" class="btn btn-primary mt-2">Открыть</button>
+                                </td>
+                                <td>
+                                    <button @onclick="() => UpdateShipping(shippingList)" class="btn btn-primary mt-2">Изменить</button>
+                                </td>
+                                <td>
+                                    <button @onclick="() => DeletedShipping(shippingList)" class="btn btn-warning mt-2">Удалить</button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <div class="card-footer text-muted">
+            Всего документов: @shippingDocuments.Count
+        </div>
+    </div>
+
+    <style>
+        .custom-multiselect {
+        height: 37px !important;
+        }
+
+        .custom-multiselect .e-multiselect {
+        height: 37px !important;
+        }
+
+        .custom-multiselect .e-dropdownbase {
+        max-height: 200px !important;
+        }
+    </style>
+}
+
+@code {
+    private string[] selectedResources = Array.Empty<string>();
+    private string[] selectedMeasures = Array.Empty<string>();
+    private List<ShippingDocument>? shippingDocuments;
+    private List<ShippingResource>? shippingResources;
+    private List<ShippingDocument>? filteredDocuments;
+    private List<Resource>? resources;
+    private List<Measure>? measures;
+    private List<Client>? clients;
+    private List<Status>? status;
+    private ShippingDocument updShipping = new ShippingDocument();
+    private ShippingDocument delShipping = new ShippingDocument();
+    private DateOnly? startDate;
+    private DateOnly? endDate;
+    private string numberDocument;
+    private bool isFilterActive;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadDocument();
+    }
+    private async Task LoadDocument()
+    {
+        try
+        {
+            var httpClient = HttpClientFactory.CreateClient("ApiClient");
+            resources = await httpClient.GetFromJsonAsync<List<Resource>>("resource");
+            measures = await httpClient.GetFromJsonAsync<List<Measure>>("measure");
+            clients = await httpClient.GetFromJsonAsync<List<Client>>("client");
+            status = await httpClient.GetFromJsonAsync<List<Status>>("status");
+            shippingDocuments = await httpClient.GetFromJsonAsync<List<ShippingDocument>>("shipping");
+
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error: {ex.Message}");
+        }
+    }
+    private void CreateForm()
+    {
+        Navigation.NavigateTo("/shipments/form/new");
+    }
+
+    private async Task OpenShipping(ShippingDocument shippingDocument)
+    {
+        Navigation.NavigateTo($"/shipments/open/{shippingDocument.Id}");
+    }
+
+    private async Task UpdateShipping(ShippingDocument shippingDocument)
+    {
+        try
+        {
+            updShipping = shippingDocument;
+            Navigation.NavigateTo($"/shipments/form/{updShipping.Id}");
+
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error: {ex.Message}");
+        }
+    }
+
+    private async Task DeletedShipping(ShippingDocument shippingDocument)
+    {
+        delShipping = shippingDocument;
+        try
+        {
+            var httpClient = HttpClientFactory.CreateClient("ApiClient");
+            var response = await httpClient.DeleteAsync($"shipping/{delShipping.Id}");
+            if (response.IsSuccessStatusCode)
+            {
+                await LoadDocument();
+                delShipping = new ShippingDocument();
+            }
+            else
+            {
+                Console.WriteLine($"Ошибка: {response.StatusCode}");
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error: {ex.Message}");
+
+        }
+    }
+
+    private void ToggleFilter()
+    {
+        if (isFilterActive)
+        {
+            // Сброс фильтра
+            filteredDocuments = new List<ShippingDocument>(shippingDocuments);
+            selectedResources = Array.Empty<string>();
+            selectedMeasures = Array.Empty<string>();
+            startDate = null;
+            endDate = null;
+            numberDocument = string.Empty;
+
+        }
+        else
+        {
+            // Применение фильтра
+            filteredDocuments = shippingDocuments
+                .Where(receipt =>
+                    (startDate == null || receipt.Date >= startDate) &&
+                    (endDate == null || receipt.Date <= endDate) &&
+                    (string.IsNullOrEmpty(numberDocument) ||
+                     receipt.DocumentNumber.Contains(numberDocument, StringComparison.OrdinalIgnoreCase)) &&
+                    (selectedResources.Length == 0 ||
+                     shippingResources.Any(r =>
+                         r.DocumentId == receipt.Id &&
+                         selectedResources.Contains(r.ResourcesId.ToString()))) &&
+                    (selectedMeasures.Length == 0 ||
+                      shippingResources.Any(r =>
+                         r.DocumentId == receipt.Id &&
+                         selectedMeasures.Contains(r.MeasureId.ToString())))
+                )
+                .ToList();
+        }
+
+        isFilterActive = !isFilterActive;
+        StateHasChanged();
+    }
+}

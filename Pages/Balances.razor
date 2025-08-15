@@ -1,0 +1,149 @@
+﻿@page "/balances"
+@using System.Net.Http
+@using System.Net.Http.Json
+@using BlazorApp.Model
+@inject IHttpClientFactory HttpClientFactory
+@inject NavigationManager Navigation
+
+<h3>Баланс</h3>
+@if (balances == null)
+{
+    <div class="text-center py-4">
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Загрузка...</span>
+        </div>
+    </div>
+}
+else
+{
+
+    <div class="card shadow-sm">
+        <div class="card-header bg-primary text-white">
+            <h5 class="mb-0">Баланс</h5>
+        </div>
+
+        <div class="row fw-bold">
+            <div class="col ms-3">Ресурс</div>
+            <div class="col ms-3">Единица измерения</div>
+            <div class="col ms-3" />
+        </div>
+        <div class="row align-items-center">          
+            <!-- Ресурс (выпадающий список) -->
+            <div class="col ms-3">
+                <SfMultiSelect TValue="string[]" TItem="Resource" Placeholder="Выберете ресурс"
+                DataSource="@resources" class="custom-multiselect" @bind-Value="selectedResources">
+                    <MultiSelectFieldSettings Text="Productname" Value="Id" />
+                </SfMultiSelect>
+            </div>
+
+            <!-- Единица измерения (выпадающий список) -->
+            <div class="col ms-3">
+                <SfMultiSelect TValue="string[]" TItem="Measure" Placeholder="Выберете единицу измерения"
+                DataSource="@measures" class="custom-multiselect" @bind-Value="selectedMeasures">
+                    <MultiSelectFieldSettings Text="Measurename" Value="Id" />
+                </SfMultiSelect>
+            </div>
+            <div class="col ms-3">
+                <button @onclick="ToggleFilter" class="btn @(isFilterActive ? "btn-danger" : "btn-primary")">
+                    @(isFilterActive ? "Сбросить фильтр" : "Применить фильтр")
+                </button>
+            </div>
+        </div>
+
+        <div class="card-body">
+            <div class="table-responsive">
+                <table class="table table-hover">
+                    <thead>
+                        <tr>
+                            <th style="width: 30%">Ресурс</th>
+                            <th style="width: 30%">Единца измерения</th>
+                            <th style="width: 20%">Количество</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var balance in isFilterActive ? filteredBalances : balances)
+                        {
+                            <tr>
+                                <td>@balance.Resources.Productname</td>
+                                <td>@balance.Measure.Measurename</td>
+                                <td>@balance.Countresources</td> 
+                            </tr>   
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <div class="card-footer text-muted">
+            Всего товаров: @balances.Count
+        </div>
+    </div>
+
+    <style>
+        .custom-multiselect {
+        height: 37px !important;
+        }
+
+        .custom-multiselect .e-multiselect {
+        height: 37px !important;
+        }
+
+        .custom-multiselect .e-dropdownbase {
+        max-height: 200px !important;
+        }
+    </style>
+}
+@code {
+    private string[] selectedResources = Array.Empty<string>();
+    private string[] selectedMeasures = Array.Empty<string>();
+    private List<Balance>? balances;
+    private List<Balance>? filteredBalances = new();
+    private List<Resource>? resources;
+    private List<Measure>? measures;
+    private bool isFilterActive = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadBalances();
+    }
+
+    private async Task LoadBalances()
+    {
+        try
+        {
+            var httpClient = HttpClientFactory.CreateClient("ApiClient");
+            resources = await httpClient.GetFromJsonAsync<List<Resource>>("resource");
+            measures = await httpClient.GetFromJsonAsync<List<Measure>>("measure");
+            balances = await httpClient.GetFromJsonAsync<List<Balance>>("balance");
+            filteredBalances = balances;
+
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error: {ex.Message}");
+        }
+    }
+
+    private void ToggleFilter()
+    {
+        if (isFilterActive)
+        {
+            // Сброс фильтра
+            filteredBalances = new List<Balance>(balances);
+            selectedResources = Array.Empty<string>();
+            selectedMeasures = Array.Empty<string>();
+        }
+        else
+        {
+            // Применение фильтра
+            filteredBalances = balances
+                .Where(b =>
+                    (selectedResources.Length == 0 || selectedResources.Contains(b.Resourcesid.ToString())) &&
+                    (selectedMeasures.Length == 0 || selectedMeasures.Contains(b.Measureid.ToString()))
+                )
+                .ToList();
+        }
+
+        isFilterActive = !isFilterActive;
+        StateHasChanged();
+    }
+}

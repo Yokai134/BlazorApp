@@ -1,0 +1,687 @@
+﻿@page "/shipments/form/{Id}"
+@using System.Net.Http
+@using System.Net.Http.Json
+@using BlazorApp.Model
+@using System.Text.Json
+@inject IHttpClientFactory HttpClientFactory
+@inject NavigationManager Navigation
+
+<h3>@(isNew ? "Добавление документ" : "Редактирование документ")</h3>
+@if (errorMessage != null)
+{
+    <div class="alert alert-danger">@errorMessage</div>
+}
+
+@if (isNew)
+{
+    <div class="mb-3">
+        <div class="form-group">
+            <label>Номер документа</label>
+            <input @bind="shippingDocuments.DocumentNumber" class="form-control" />
+            @if (string.IsNullOrEmpty(shippingDocuments.DocumentNumber))
+            {
+                <small class="text-danger">Поле обязательно для заполнения</small>
+            }
+
+
+
+
+        </div>
+        <div class="form-group" >
+            <label>Клиент</label>
+            <select class="form-control" @onchange="OnClientSelected">
+                <option value="">Выберите клиента</option>
+                @foreach (var clientList in clientsSelector)
+                {
+                    <option value="@clientList.Id">@clientList.ClientName</option>
+                }
+            </select>
+            @if (shippingDocuments.ClientId == 0)
+            {
+                <small class="text-danger">Необходимо выбрать клиента</small>
+            }
+        </div>
+        <div class="form-group">
+            <label>Дата</label>
+            <input type="date" @bind="startDate" class="form-control" />
+        </div>
+        <label>Ресурс</label>
+        <!-- Таблица ресурсов -->
+        <div class="mt-3">
+            <h5>Добавленные ресурсы</h5>
+            @if (tempResources.Count == 0)
+            {
+                <small class="text-danger">Необходимо добавить хотя бы один ресурс</small>
+            }
+            <table class="table table-bordered">
+                <thead>
+                    <tr>
+                        <th>Ресурс</th>
+                        <th>Единица измерения</th>
+                        <th>Количество</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var resource in tempResources)
+                    {
+                        <tr>
+                            <td>@resource.Resources.Productname</td>
+                            <td>@resource.Measure.Measurename</td>
+                            <td>
+                                <input type="number" @bind="resource.Countresources" class="form-control" min="0"
+                                @bind:event="oninput" onkeydown="return event.key !== '-' && event.key !== 'e'" />
+                            </td>
+                            <td>
+                                <button @onclick="() => RemoveResource(resource)"
+                                class="btn btn-sm btn-danger">
+                                    Удалить
+                                </button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Форма добавления нового ресурса -->
+        <div class="card mt-3">
+            <div class="card-header">
+                <h5>Добавить ресурс</h5>
+            </div>
+            <div class="card-body">
+                <div class="row">
+                    <div class="col-md-4">
+                        <div class="form-group">
+                            <label>Ресурс</label>
+                            <InputSelect @bind-Value="tempResource.Resourcesid" class="form-control"
+                            @onchange="OnResourceSelected">
+                                <option value="">Выберите ресурс</option>
+                                @foreach (var resourcesList in resourceSelector)
+                                {
+                                    @if(resourcesList.Isdeleted != true)
+                                    {
+                                        <option value="@resourcesList.Id">@resourcesList.Productname</option>
+                                    }
+
+                                }
+                            </InputSelect>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="form-group">
+                            <label>Единица измерения</label>
+                            <InputSelect @bind-Value="tempResource.Measureid" class="form-control"
+                            @onchange="OnMeasureSelected">
+                                <option value="">Выберите единицу измерения</option>
+                                @foreach (var measureList in measureSelector)
+                                {
+                                    @if (measureList.Isdeleted != true)
+                                    {
+                                        <option value="@measureList.Id">@measureList.Measurename</option>
+                                    }
+                                }
+                            </InputSelect>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="form-group">
+                            <label>Количество</label>
+                            <input type="number" @bind="tempResource.Countresources" class="form-control" min="0" />
+                            @if (tempResource.Countresources <= 0)
+                            {
+                                <small class="text-danger">Количество должно быть больше 0</small>
+                            }
+                        </div>
+                    </div>
+                </div>
+                <div class="text-end">
+                    <button @onclick="() => AddResource()" class="btn btn-primary mt-2">
+                        Добавить
+                    </button>
+                </div>
+            </div>
+        </div>
+        <div class="text-end">
+            <button @onclick="AddShipment" class="btn btn-primary mt-2">Добавить</button>
+            <button @onclick="ClientNavigate" class="btn btn-primary mt-2">Назад</button>
+        </div>
+    </div>
+}
+else if (!isNew)
+{
+    <div class="mb-3">
+        <div class="form-group">
+            <label>Номер документа</label>
+            <input @bind="shippingDocuments.DocumentNumber" class="form-control" />
+            @if (string.IsNullOrEmpty(shippingDocuments.DocumentNumber))
+            {
+                <small class="text-danger">Поле обязательно для заполнения</small>
+            }
+
+            <label>Клиент</label>
+            <select class="form-control" @onchange="OnClientSelected">
+                <option value="@shippingDocuments.ClientId">
+                    @(shippingDocuments.Client?.ClientName ?? "Клиент не выбран")
+                </option>
+                @foreach (var clientList in clientsSelector)
+                {
+                    @if (clientList.Id != shippingDocuments.ClientId)
+                    {
+                        <option value="@clientList.Id">@clientList.ClientName</option>
+                    }
+                }
+            </select>
+            @if (shippingDocuments.ClientId == 0)
+            {
+                <small class="text-danger">Необходимо выбрать клиента</small>
+            }
+
+            <label>Статус</label>
+            <select class="form-control" @onchange="OnStatusSelected">
+                <option value="@shippingDocuments.StatusId">
+                    @(shippingDocuments.Status?.Statusname ?? "Статус не выбран")
+                </option>
+                @foreach (var statusList in statusSelector)
+                {
+                    @if (statusList.Id != 3)
+                    {
+                        <option value="@statusList.Id">@statusList.Statusname</option>
+                    }
+                }
+            </select>
+
+            <label>Дата</label>
+            <input type="date" @bind="startDate" class="form-control" />
+
+            <label>Ресурс</label>
+        </div>
+        <!-- Таблица ресурсов -->
+        <div class="mt-3">
+            <h5>Добавленные ресурсы</h5>
+            @if (tempResources.Count == 0)
+            {
+                <small class="text-danger">Необходимо добавить хотя бы один ресурс</small>
+            }
+            <table class="table table-bordered">
+                <thead>
+                    <tr>
+                        <th>Ресурс</th>
+                        <th>Единица измерения</th>
+                        <th>Количество</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var resource in tempResources)
+                    {
+                        <tr>
+                            <td>@resource.Resources.Productname</td>
+                            <td>@resource.Measure.Measurename</td>
+                            <td>
+                                <input type="number" @bind="resource.Countresources" class="form-control" min="0"
+                                @bind:event="oninput" onkeydown="return event.key !== '-' && event.key !== 'e'" />
+                            </td>
+                            <td>
+                                <button @onclick="() => RemoveResource(resource)"
+                                class="btn btn-sm btn-danger">
+                                    Удалить
+                                </button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Форма добавления нового ресурса -->
+        <div class="card mt-3">
+            <div class="card-header">
+                <h5>Добавить ресурс</h5>
+            </div>
+            <div class="card-body">
+                <div class="row">
+                    <div class="col-md-4">
+                        <div class="form-group">
+                            <label>Ресурс</label>
+                            <InputSelect @bind-Value="tempResource.Resourcesid" class="form-control"
+                            @onchange="OnResourceSelected">
+                                <option value="">Выберите ресурс</option>
+                                @foreach (var resourcesList in resourceSelector)
+                                {
+                                    @if (resourcesList.Isdeleted != true)
+                                    {
+                                        <option value="@resourcesList.Id">@resourcesList.Productname</option>
+                                    }
+                                }
+                            </InputSelect>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="form-group">
+                            <label>Единица измерения</label>
+                            <InputSelect @bind-Value="tempResource.Measureid" class="form-control"
+                            @onchange="OnMeasureSelected">
+                                <option value="">Выберите единицу измерения</option>
+                                @foreach (var measureList in measureSelector)
+                                {
+                                    @if(measureList.Isdeleted != true)
+                                    {
+                                        <option value="@measureList.Id">@measureList.Measurename</option>
+                                    }
+                                   
+                                }
+                            </InputSelect>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="form-group">
+                            <label>Количество</label>
+                            <input type="number" @bind="tempResource.Countresources" class="form-control" min="0" />
+                            @if (tempResource.Countresources <= 0)
+                            {
+                                <small class="text-danger">Количество должно быть больше 0</small>
+                            }
+                        </div>
+                    </div>
+                </div>
+                <div class="text-end">
+                    <button @onclick="() => AddResource()" class="btn btn-primary mt-2">
+                        Добавить
+                    </button>
+                </div>
+            </div>
+        </div>
+        <div class="text-end">
+            <button @onclick="UpdShipment" class="btn btn-primary mt-2">Изменить</button>
+            <button @onclick="ClientNavigate" class="btn btn-primary mt-2">Назад</button>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public string Id { get; set; }
+
+    private ShippingDocument shippingDocuments = new();
+    private List<ShippingResource> shippingResources = new();
+    private List<Resource> resourceSelector = new();
+    private List<Measure> measureSelector = new();
+    private List<Client> clientsSelector = new();
+    private List<Status> statusSelector = new();
+    private bool isNew => Id == "new";
+    private List<TempResource> tempResources = new();
+    private TempResource tempResource = new();
+    private Client client = new();
+    private Status status = new();
+    private DateOnly startDate = DateOnly.FromDateTime(DateTime.Today);
+    private string errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadMeasureAndResource();
+    }
+
+    private async Task LoadMeasureAndResource()
+    {
+        try
+        {
+            var httpClient = HttpClientFactory.CreateClient("ApiClient");
+            clientsSelector = await httpClient.GetFromJsonAsync<List<Client>>("client");
+            statusSelector = await httpClient.GetFromJsonAsync<List<Status>>("status");
+            resourceSelector = await httpClient.GetFromJsonAsync<List<Resource>>("resource");
+            measureSelector = await httpClient.GetFromJsonAsync<List<Measure>>("measure");
+            if (!isNew && !string.IsNullOrEmpty(Id))
+            {
+                shippingDocuments = await httpClient.GetFromJsonAsync<ShippingDocument>($"shipping/{Id}");
+                shippingResources = (await httpClient.GetFromJsonAsync<List<ShippingResource>>("shippingresource"))
+                .Where(r => r.DocumentId == shippingDocuments.Id).ToList();
+                UpdResource();
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error: {ex.Message}");
+        }
+    }
+
+    private void ClientNavigate()
+    {
+        Navigation.NavigateTo("/shipments");
+    }
+
+    private void AddResource()
+    {
+        if (tempResource.Resourcesid <= 0 || tempResource.Measureid <= 0 || tempResource.Countresources <= 0)
+        {
+            errorMessage = "Необходимо заполнить все поля ресурса и количество должно быть больше 0";
+            return;
+        }
+
+        tempResources.Add(new TempResource
+            {
+                Resourcesid = tempResource.Resourcesid,
+                Measureid = tempResource.Measureid,
+                Countresources = tempResource.Countresources,
+                Resources = resourceSelector.FirstOrDefault(x => x.Id == tempResource.Resourcesid),
+                Measure = measureSelector.FirstOrDefault(x => x.Id == tempResource.Measureid)
+            });
+
+        tempResource = new TempResource();
+        errorMessage = null;
+        StateHasChanged();
+    }
+
+    private void UpdResource()
+    {
+        tempResources.Clear();
+        foreach (var resource in shippingResources)
+        {
+            tempResources.Add(new TempResource
+                {
+                    Id = resource.Id,
+                    Resourcesid = resource.ResourcesId,
+                    Measureid = resource.MeasureId,
+                    Countresources = resource.Count,
+                    Resources = resourceSelector.FirstOrDefault(x => x.Id == resource.ResourcesId),
+                    Measure = measureSelector.FirstOrDefault(x => x.Id == resource.MeasureId)
+                });
+            tempResource = new TempResource();
+        }
+        StateHasChanged();
+    }
+
+    private async Task OnResourceSelected(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out int selectedId))
+        {
+            tempResource.Resourcesid = selectedId;
+            tempResource.Resources = resourceSelector.FirstOrDefault(x => x.Id == selectedId);
+        }
+    }
+
+    private async Task OnMeasureSelected(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out int selectedId))
+        {
+            tempResource.Measureid = selectedId;
+            tempResource.Measure = measureSelector.FirstOrDefault(x => x.Id == selectedId);
+        }
+    }
+
+    private async Task OnClientSelected(ChangeEventArgs e)
+    {
+        if (e.Value == null || string.IsNullOrEmpty(e.Value.ToString()))
+        {
+            Console.WriteLine("Клиент не выбран (пустое значение)");
+            return;
+        }
+
+        if (int.TryParse(e.Value.ToString(), out int selectedId))
+        {
+            Console.WriteLine($"Выбран ID клиента: {selectedId}");
+
+            var selectedClient = clientsSelector?.FirstOrDefault(c => c.Id == selectedId);
+
+            if (selectedClient != null)
+            {
+                client = selectedClient;
+                shippingDocuments.Client = selectedClient;
+                shippingDocuments.ClientId = selectedId;
+
+                Console.WriteLine($"Успешно выбрано: {selectedClient.ClientName}");
+            }
+            else
+            {
+                Console.WriteLine("Клиент не найден в списке!");
+            }
+        }
+        else
+        {
+            Console.WriteLine("Ошибка: не удалось найти ID клиента");
+        }
+    }
+
+    private async Task OnStatusSelected(ChangeEventArgs e)
+    {
+        if (e.Value == null || string.IsNullOrEmpty(e.Value.ToString()))
+        {
+            Console.WriteLine("Клиент не выбран (пустое значение)");
+            return;
+        }
+
+        if (int.TryParse(e.Value.ToString(), out int selectedId))
+        {
+            Console.WriteLine($"Выбран ID клиента: {selectedId}");
+
+            var selectedStatus = statusSelector?.FirstOrDefault(c => c.Id == selectedId);
+
+            if (selectedStatus != null)
+            {
+                status = selectedStatus;
+                shippingDocuments.Status = selectedStatus;
+                shippingDocuments.StatusId = selectedId;
+                Console.WriteLine($"Успешно выбрано: {selectedStatus.Statusname}");
+            }
+            else
+            {
+                Console.WriteLine("Клиент не найден в списке!");
+            }
+        }
+        else
+        {
+            Console.WriteLine("Ошибка: не удалось найти ID клиента");
+        }
+    }
+
+    private void RemoveResource(TempResource resource)
+    {
+        tempResources = tempResources
+              .Where(x => x != resource)
+              .ToList();
+    }
+
+    private async Task AddShipment()
+    {
+        errorMessage = null;
+
+        // Валидация
+        if (string.IsNullOrWhiteSpace(shippingDocuments.DocumentNumber))
+        {
+            errorMessage = "Номер документа обязателен для заполнения";
+            return;
+        }
+
+        if (shippingDocuments.ClientId == 0)
+        {
+            errorMessage = "Необходимо выбрать клиента";
+            return;
+        }
+
+        if (tempResources.Count == 0)
+        {
+            errorMessage = "Необходимо добавить хотя бы один ресурс";
+            return;
+        }
+
+        if (!IsDateValid(startDate))
+        {
+            errorMessage = "Дата не может быть больше текущей";
+            return;
+        }
+
+        foreach (var resource in tempResources)
+        {
+            if (resource.Countresources <= 0)
+            {
+                errorMessage = "Количество ресурсов должно быть больше 0";
+                return;
+            }
+        }
+
+        try
+        {
+            shippingDocuments.Date = startDate;
+            shippingDocuments.StatusId = 3;
+            shippingDocuments.Status = statusSelector.FirstOrDefault(x => x.Id == 3);
+            var json = JsonSerializer.Serialize(shippingDocuments);
+            Console.WriteLine($"Отправляемые данные: {json}");
+            var httpClient = HttpClientFactory.CreateClient("ApiClient");
+            var response = await httpClient.PostAsJsonAsync("shipping", shippingDocuments);
+
+            if (response.IsSuccessStatusCode)
+            {
+                var createShipment = await response.Content.ReadFromJsonAsync<ShippingDocument>();
+                if (createShipment != null)
+                {
+                    foreach (var tempList in tempResources)
+                    {
+                        if (tempList.Resourcesid <= 0 || tempList.Measureid <= 0 || tempList.Countresources <= 0)
+                        {
+                            Console.WriteLine($"Некорректные данные: Resourcesid={tempList.Resourcesid}, Measureid={tempList.Measureid}, Count={tempList.Countresources}");
+                            continue;
+                        }
+
+                        var shipmentResource = new ShippingResource
+                            {
+                                ResourcesId = tempList.Resourcesid,
+                                MeasureId = tempList.Measureid,
+                                DocumentId = createShipment.Id,
+                                Count = tempList.Countresources
+                            };
+
+                        var resourceResponse = await httpClient.PostAsJsonAsync("shippingresource", shipmentResource);
+                        if (!resourceResponse.IsSuccessStatusCode)
+                        {
+                            Console.WriteLine($"Ошибка при добавлении ресурса: {resourceResponse.StatusCode}");
+                        }
+                    }
+                }
+                tempResources.Clear();
+                Navigation.NavigateTo("/shipments");
+            }
+            else
+            {
+                var errorContent = await response.Content.ReadAsStringAsync();
+                errorMessage = $"Ошибка при сохранении: {errorContent}";
+                Console.WriteLine($"Ошибка {response.StatusCode}: {errorContent}");
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Ошибка: {ex.Message}";
+            Console.WriteLine($"Error: {ex.Message}");
+        }
+    }
+
+    private async Task UpdShipment()
+    {
+        errorMessage = null;
+
+        // Валидация
+        if (string.IsNullOrWhiteSpace(shippingDocuments.DocumentNumber))
+        {
+            errorMessage = "Номер документа обязателен для заполнения";
+            return;
+        }
+
+        if (shippingDocuments.ClientId == 0)
+        {
+            errorMessage = "Необходимо выбрать клиента";
+            return;
+        }
+
+        if (tempResources.Count == 0)
+        {
+            errorMessage = "Необходимо добавить хотя бы один ресурс";
+            return;
+        }
+
+        if (!IsDateValid(startDate))
+        {
+            errorMessage = "Дата не может быть больше текущей";
+            return;
+        }
+
+        foreach (var resource in tempResources)
+        {
+            if (resource.Countresources <= 0)
+            {
+                errorMessage = "Количество ресурсов должно быть больше 0";
+                return;
+            }
+        }
+
+        try
+        {
+            var httpClient = HttpClientFactory.CreateClient("ApiClient");
+            var responseDocument = await httpClient.PutAsJsonAsync($"shipping/{shippingDocuments.Id}", shippingDocuments);
+
+            // 1. Сначала обрабатываем новые ресурсы (Id == 0)
+            var newResources = tempResources.Where(r => r.Id == 0).ToList();
+            foreach (var resource in newResources)
+            {
+                var response = await httpClient.PostAsJsonAsync("shippingresource", new ShippingResource
+                    {
+                        DocumentId = shippingDocuments.Id,
+                        ResourcesId = resource.Resourcesid,
+                        MeasureId = resource.Measureid,
+                        Count = resource.Countresources
+                    });
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    var errorContent = await response.Content.ReadAsStringAsync();
+                    Console.WriteLine($"Ошибка: {errorContent}");
+                    Console.WriteLine($"Ошибка добавления ресурса: {response.StatusCode}");
+                    continue;
+                }
+
+                // Обновляем Id нового ресурса (если сервер возвращает созданный объект)
+                var createdResource = await response.Content.ReadFromJsonAsync<ShippingResource>();
+                if (createdResource != null)
+                {
+                    resource.Id = createdResource.Id;
+                }
+            }
+
+            // 2. Затем обновляем существующие ресурсы (Id != 0)
+            var existingResources = tempResources.Where(r => r.Id != 0).ToList();
+            foreach (var resource in existingResources)
+            {
+                var response = await httpClient.PutAsJsonAsync($"shippingresource/{resource.Id}", new ShippingResource
+                    {
+                        Id = resource.Id,
+                        DocumentId = shippingDocuments.Id,
+                        ResourcesId = resource.Resourcesid,
+                        MeasureId = resource.Measureid,
+                        Count = resource.Countresources
+                    });
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    Console.WriteLine($"Ошибка обновления ресурса {resource.Id}: {response.StatusCode}");
+                }
+            }
+
+            // 3. Удаляем ресурсы, которые были удалены из списка
+            foreach (var dbRes in shippingResources)
+            {
+                if (!tempResources.Any(t => t.Id == dbRes.Id))
+                {
+                    await httpClient.DeleteAsync($"shippingresource/{dbRes.Id}");
+                }
+            }
+
+            Navigation.NavigateTo("/shipments");
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Ошибка при сохранении: {ex.Message}";
+            Console.WriteLine($"Ошибка при сохранении: {ex.Message}");
+        }
+    }
+
+    private bool IsDateValid(DateOnly date)
+    {
+        return date <= DateOnly.FromDateTime(DateTime.Today);
+    }
+}
